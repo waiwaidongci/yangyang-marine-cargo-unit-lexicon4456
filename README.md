@@ -12,8 +12,17 @@ python3 -m service --db state/demo.sqlite3 demo
 python3 -m service --db state/demo.sqlite3 audit
 python3 -m service --db state/demo.sqlite3 snapshot state/demo-backup.sqlite3
 python3 -m service inspect-snapshot state/demo-backup.sqlite3
+python3 -m service recovery-acceptance state/demo-backup.sqlite3
+python3 -m service recovery-switchover --backup state/demo-backup.sqlite3 --target state/switch.sqlite3
+python3 -m service recovery-readback state/switch.sqlite3
 python3 -m service --db state/live.sqlite3 serve
 ```
+
+`recovery-acceptance` 每班抽 40 条已发布记录按原号回读并核对 `published_record -> intake -> packet_mutation`
+来源链，缺源不再计满额恢复；`recovery-switchover` 自行裁定 `isolate`（精确停用缺源范围、
+保留最新版本）或 `rollback`（回退来源齐全的旧备份），暂存验收后原子切换，失败保留旧环境，
+重跑摘要一致，20 万条预检低于 2 秒。完整流程见 [备份与恢复](docs/OPERATIONS.md)，
+可运行样例见 `examples/dr-recovery.sh`。
 
 使用 Python 3.11.2。已有 pytest 的环境也可以运行 `pytest -q`。`demo` 读取 `fixtures/demo.json` 并校验每一步的响应。首次演示使用新的 SQLite 路径，下一次完整演示可换一个路径。每个业务动作都是 CLI 子命令，可用 `--input` 接收 JSON 文件或标准输入。`snapshot` 如遇同名目标会返回结构化冲突，`inspect-snapshot --sha256` 可核对预期摘要。
 
@@ -41,6 +50,8 @@ service/             业务服务包
   maintenance.py   SQLite 快照与摘要校验命令
   snapshot.py      复制已提交状态并原子发布备份文件
   snapshot_report.py  备份完整性、摘要与表行数
+  recovery.py      恢复验收：40 条抽样原号回读、来源链预检、隔离/回退裁定与安全切换
+  recovery_acceptance.py  recovery 公共 API 的兼容导出
   domain/           持久化业务状态、约束和计算
     decisions.py       Capture the operator's observed result and safely replay current evidence.
     journal.py         Prepare evidence packets and append immutable publication events.
@@ -51,7 +62,7 @@ service/             业务服务包
 tests/               领域规则、持久化、HTTP 与 CLI 的回归测试
 fixtures/            演示步骤及可复用业务示例输入
 docs/                API、运维与业务操作步骤
-examples/            可执行的 HTTP 请求样例
+examples/            可执行的 HTTP 请求样例与 dr-recovery.sh 容灾验收演示
 Dockerfile           Python 3.11.2 slim 镜像构建
 compose.yaml         本机 API 服务、健康检查和 SQLite 命名卷
 requirements.txt     依赖清单

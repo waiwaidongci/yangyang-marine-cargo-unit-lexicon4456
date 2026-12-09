@@ -85,9 +85,16 @@ def retrieve(db, version, terms):
     if len(keys) > 120 or any(len(term) > 160 for term in keys):
         raise ValueError('too many or too long search keys')
     placeholders = ','.join('?' for _ in keys)
+    # Records deactivated by recovery acceptance (missing source chain) are
+    # never returned as usable evidence, even though their posting rows remain.
+    isolation = ''
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='recovery_isolation' "
+                  "LIMIT 1").fetchone() is not None:
+        isolation = (' AND NOT EXISTS (SELECT 1 FROM recovery_isolation AS ri '
+                     'WHERE ri.version=t.version AND ri.record=t.record)')
     matches = db.execute(f'''SELECT DISTINCT p.record,p.packet,p.origin,p.payload
         FROM term_posting AS t JOIN published_record AS p ON p.version=t.version AND p.record=t.record
-        WHERE t.version=? AND t.term IN ({placeholders}) ORDER BY p.record''', (version, *keys))
+        WHERE t.version=? AND t.term IN ({placeholders}){isolation} ORDER BY p.record''', (version, *keys))
     return hits(matches)
 
 

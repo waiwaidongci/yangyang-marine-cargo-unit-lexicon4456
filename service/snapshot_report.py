@@ -12,7 +12,7 @@ def quote_identifier(name):
     return '"' + name.replace('"', '""') + '"'
 
 
-def inspect(path, *, expected_digest=None):
+def inspect(path, *, expected_digest=None, recovery_check=False):
     source = Path(path).resolve(strict=True)
     if not source.is_file():
         raise ValueError('Snapshot must be a regular file')
@@ -36,5 +36,10 @@ def inspect(path, *, expected_digest=None):
                        for (name,) in tables}
     stat = source.stat()
     modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat()
-    return {'name': source.name, 'sha256': observed, 'bytes': stat.st_size, 'modified_at': modified,
-            'table_rows': table_sizes, 'valid': True}
+    report = {'name': source.name, 'sha256': observed, 'bytes': stat.st_size, 'modified_at': modified,
+              'table_rows': table_sizes, 'valid': True}
+    if recovery_check:
+        # Opt-in semantic acceptance: 40-record sample plus source-chain precheck.
+        from . import recovery
+        report['recovery'] = recovery.accept_file(str(source), expected_digest=expected_digest)
+    return report
